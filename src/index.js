@@ -1,5 +1,5 @@
-const express = require("express");
-const movieRouter = require("./routes/movieRoutes");
+import express from "express";
+import movieRouter from "./routes/movieRoutes.js";
 
 const app = express();
 
