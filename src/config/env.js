@@ -23,3 +23,6 @@ if (!result.success) {
 }
 
 export const env = result.data;
+
+// This is we are using to validate the env variables so that instead of missing some env variable and later find it out in the system
+// instead of that we will find it out here only and we can see the error.
