@@ -20,7 +20,7 @@ pool.on("error", (error) => {
 export const connectDb = async () => {
   try {
     const result = await pool.query("SELECT NOW()");
-    console.log("Postgres connected successfully", result.rows[0].row);
+    console.log("Postgres connected successfully", result.rows[0].now);
   } catch (error) {
     console.log("Postgres connection failed", error);
     throw error;
