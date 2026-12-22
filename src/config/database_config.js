@@ -3,7 +3,7 @@ import { env } from "./env";
 
 const { Pool } = pg;
 
-//create one shared pool
+//create one shared pool. This mainly a DB connection
 const pool = new Pool({
   connectionString: env.DATABASE_URL,
   max: 10,
