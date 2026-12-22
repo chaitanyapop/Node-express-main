@@ -1,5 +1,5 @@
 import { success, ZodError } from "zod";
-import AppError from "../shared/errors/AppError";
+import AppError from "../shared/errors/AppError.js";
 
 const errorHandler = (err, req, res, next) => {
   if (res.headersSent) {
