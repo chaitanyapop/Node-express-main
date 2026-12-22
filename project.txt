@@ -1,0 +1,2381 @@
+Excellent decision. I would actually recommend learning PostgreSQL with the native `pg` package before introducing Prisma.
+
+Why? Because when you use Prisma, a lot of database operations are abstracted away. By first working with SQL directly, you'll understand what happens underneath an ORM. Later, learning Prisma will be much easier.
+
+Let's build this as a proper backend engineering project, not just a basic CRUD tutorial.
+
+We'll build a **Movie Management API** using:
+
+- Node.js 22
+- Express.js
+- PostgreSQL
+- `pg` (node-postgres)
+- JWT authentication
+- Zod validation
+- bcrypt password hashing
+- Centralized error handling
+- Common response and error utilities
+- Environment-based configuration
+- Logging
+- Graceful shutdown
+- Automated tests
+
+We'll use ES Modules (`import` and `export`) throughout.
+
+# **1. What exactly are we building?**
+
+Our application will allow users to register, log in and manage movies.
+
+## **Movie Management API**
+
+**Authentication**
+
+JWT protected
+
+**Register**
+
+Create an account with name, email and password.
+
+**Login**
+
+Verify credentials and receive an access token.
+
+**Movie CRUD**
+
+**GET /api/movies**
+
+Retrieve movies.
+
+**POST /api/movies**
+
+Create a movie.
+
+**PUT /api/movies/:id**
+
+Update a movie.
+
+**DELETE /api/movies/:id**
+
+Delete a movie.
+
+Authorization
+
+Only authenticated users can create, update or delete movies. Users can manage their own movies.
+
+We'll also implement pagination, search, filtering, database transactions and security protections as we progress.
+
+# **2. Understand the architecture before writing code**
+
+I want you to understand why we create different folders instead of putting everything in `index.js`.
+
+We'll follow a layered architecture.
+
+## **Request lifecycle**
+
+**Client / Postman**
+
+HTTP request + JWT token
+
+**Routes**
+
+Maps URL to middleware and controller
+
+**Middleware**
+
+JWT authentication + Zod validation
+
+**Controller**
+
+Handles HTTP request and response
+
+**Service**
+
+Business logic and rules
+
+**Repository / DB layer**
+
+Executes SQL using pg
+
+**PostgreSQL**
+
+Persists records
+
+Let's understand the responsibilities.
+
+| Layer      | Responsibility                                 |
+| ---------- | ---------------------------------------------- |
+| Routes     | Defines API endpoints                          |
+| Middleware | Authentication, validation, request processing |
+| Controller | Handles HTTP request and response              |
+| Service    | Contains business logic                        |
+| Repository | Contains SQL queries                           |
+| Config     | Database and environment configuration         |
+| Shared     | Common errors, responses and utilities         |
+
+**Why separate controller and service?**
+
+Suppose you create a movie.
+
+The controller should understand HTTP: request body, status codes and response.
+
+The service should understand business rules: whether the movie title is valid, whether a user is allowed to create it, etc.
+
+The repository should understand SQL: how to insert the record into PostgreSQL.
+
+Separating these responsibilities makes code easier to test, debug and maintain.
+
+# **3. Project folder structure**
+
+Here is the structure I recommend. We'll use a feature-oriented structure with separate layers.
+
+```
+movie-management-api/
+│
+├── src/
+│   │
+│   ├── config/
+│   │   ├── env.js
+│   │   └── database.js
+│   │
+│   ├── modules/
+│   │   ├── auth/
+│   │   │   ├── auth.routes.js
+│   │   │   ├── auth.controller.js
+│   │   │   ├── auth.service.js
+│   │   │   ├── auth.repository.js
+│   │   │   └── auth.validation.js
+│   │   │
+│   │   └── movies/
+│   │       ├── movie.routes.js
+│   │       ├── movie.controller.js
+│   │       ├── movie.service.js
+│   │       ├── movie.repository.js
+│   │       └── movie.validation.js
+│   │
+│   ├── middleware/
+│   │   ├── authenticate.js
+│   │   ├── validate.js
+│   │   ├── errorHandler.js
+│   │   └── notFound.js
+│   │
+│   ├── shared/
+│   │   ├── errors/
+│   │   │   ├── AppError.js
+│   │   │   ├── NotFoundError.js
+│   │   │   ├── UnauthorizedError.js
+│   │   │   └── ConflictError.js
+│   │   │
+│   │   ├── responses/
+│   │   │   └── ApiResponse.js
+│   │   │
+│   │   └── utils/
+│   │       └── asyncHandler.js
+│   │
+│   ├── app.js
+│   └── server.js
+│
+├── database/
+│   └── migrations/
+│
+├── tests/
+│
+├── .env
+├── .env.example
+├── .gitignore
+└── package.json
+```
+
+## **Why do we need a shared folder?**
+
+Imagine you have 20 controllers.
+
+Every controller needs to send errors and success responses.
+
+Without shared utilities, you might write:
+
+```
+res.status(200).json({
+    success: true,
+    message: "Movies fetched successfully",
+    data: movies
+});
+```
+
+Then another controller:
+
+```
+res.status(200).json({
+    success: true,
+    message: "Users fetched successfully",
+    data: users
+});
+```
+
+And another:
+
+```
+res.status(500).json({
+    success: false,
+    message: "Something went wrong"
+});
+```
+
+This creates repetitive code and inconsistent API responses.
+
+Instead, we'll centralize the common functionality.
+
+But first, let's set up the project.
+
+# **4. Initialize the project and install dependencies**
+
+Create a folder and run:
+
+```
+mkdir movie-management-api
+
+cd movie-management-api
+
+npm init -y
+```
+
+Enable ES Modules in `package.json`:
+
+```
+{
+  "name": "movie-management-api",
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "nodemon src/server.js",
+    "start": "node src/server.js",
+    "test": "node --test"
+  }
+}
+```
+
+Install dependencies:
+
+```
+npm install express pg dotenv zod bcrypt jsonwebtoken helmet cors express-rate-limit
+```
+
+Development dependencies:
+
+```
+npm install -D nodemon
+```
+
+What each package does:
+
+| Package            | Purpose                              |
+| ------------------ | ------------------------------------ |
+| express            | HTTP server and routing              |
+| pg                 | PostgreSQL driver                    |
+| dotenv             | Environment variables                |
+| zod                | Request validation                   |
+| bcrypt             | Password hashing                     |
+| jsonwebtoken       | JWT generation and verification      |
+| helmet             | Security-related HTTP headers        |
+| cors               | Controls browser cross-origin access |
+| express-rate-limit | Limits excessive requests            |
+| nodemon            | Automatically restarts the server    |
+
+We'll use Express 5, which supports automatic forwarding of rejected promises from async route handlers to error middleware. This means we don't need to wrap every controller in `try/catch` or an async wrapper.&#x20;
+
+[image](https://www.google.com/s2/favicons?domain=https://expressjs.com\&sz=32)
+
+Express.js+1
+
+
+
+# **5. Environment configuration**
+
+Create `.env`:
+
+```
+NODE_ENV=development
+PORT=3000
+
+DATABASE_URL=postgresql://postgres:YOUR_PASSWORD@localhost:5432/movie_db
+
+JWT_SECRET=YOUR_LONG_RANDOM_SECRET
+JWT_EXPIRES_IN=15m
+
+CORS_ORIGIN=http://localhost:5173
+```
+
+Generate a secure JWT secret instead of using the example text:
+
+```
+node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+```
+
+Copy the generated value into `.env`.
+
+Create `.env.example`:
+
+```
+NODE_ENV=development
+PORT=3000
+DATABASE_URL=
+JWT_SECRET=
+JWT_EXPIRES_IN=15m
+CORS_ORIGIN=
+```
+
+Add `.gitignore`:
+
+```
+node_modules/
+.env
+coverage/
+logs/
+```
+
+## **Create env.js**
+
+One thing I want you to learn early: don't access `process.env` randomly throughout your application.
+
+Instead, centralize environment configuration.
+
+`src/config/env.js`
+
+```
+import "dotenv/config";
+import { z } from "zod";
+
+const envSchema = z.object({
+    NODE_ENV: z.enum(["development", "production", "test"])
+        .default("development"),
+
+    PORT: z.coerce.number().int().positive().default(3000),
+
+    DATABASE_URL: z.string().min(1),
+
+    JWT_SECRET: z.string().min(32),
+
+    JWT_EXPIRES_IN: z.string().default("15m"),
+
+    CORS_ORIGIN: z.string().default("http://localhost:5173")
+});
+
+const result = envSchema.safeParse(process.env);
+
+if (!result.success) {
+    console.error("Invalid environment configuration:");
+    console.error(result.error.flatten().fieldErrors);
+    process.exit(1);
+}
+
+export const env = result.data;
+```
+
+Why are we using Zod here?
+
+Because environment variables are also external input.
+
+Suppose you forget to configure `DATABASE_URL`.
+
+Instead of allowing the application to crash later with a confusing database error, we fail immediately during startup with a meaningful configuration error.
+
+Notice:
+
+```
+PORT: z.coerce.number()
+```
+
+Environment variables are strings by default. `z.coerce.number()` converts `"3000"` into `3000`.
+
+# **6. Create the PostgreSQL database and tables**
+
+Open pgAdmin or the PostgreSQL terminal.
+
+Create your database:
+
+```
+CREATE DATABASE movie_db;
+```
+
+Connect to `movie_db` and execute the following SQL.
+
+We need two tables:
+
+1. `users`
+2. `movies`
+
+Why two tables?
+
+Because every movie will belong to the user who created it.
+
+**Database relationship**
+
+**users**
+
+id (PK)
+
+name, email, password_hash
+
+One-to-many
+
+users.id = movies.user_id
+
+**movies**
+
+id (PK), user_id (FK)
+
+title, description, release_year, genre
+
+One user can create multiple movies. Each movie belongs to one user.
+
+### **Create users table**
+
+```
+CREATE TABLE users (
+    id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+
+    name VARCHAR(100) NOT NULL,
+
+    email VARCHAR(255) NOT NULL UNIQUE,
+
+    password_hash TEXT NOT NULL,
+
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+```
+
+### **Create movies table**
+
+```
+CREATE TABLE movies (
+    id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+
+    user_id BIGINT NOT NULL,
+
+    title VARCHAR(200) NOT NULL,
+
+    description TEXT,
+
+    genre VARCHAR(100) NOT NULL,
+
+    release_year INTEGER NOT NULL,
+
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    CONSTRAINT fk_movie_user
+        FOREIGN KEY (user_id)
+        REFERENCES users(id)
+        ON DELETE CASCADE,
+
+    CONSTRAINT check_release_year
+        CHECK (release_year BETWEEN 1888 AND 2100)
+);
+```
+
+Add indexes:
+
+```
+CREATE INDEX idx_movies_user_id
+ON movies(user_id);
+
+CREATE INDEX idx_movies_title
+ON movies(title);
+```
+
+### **Why are these constraints important?**
+
+| Constraint  | Purpose                             |
+| ----------- | ----------------------------------- |
+| PRIMARY KEY | Uniquely identifies each record     |
+| NOT NULL    | Prevents missing values             |
+| UNIQUE      | Prevents duplicate emails           |
+| FOREIGN KEY | Maintains relationships             |
+| CHECK       | Enforces valid release years        |
+| INDEX       | Helps queries locate records faster |
+
+Notice that we have `ON DELETE CASCADE`.
+
+If a user is deleted, their movies are also deleted.
+
+This is a database-level relationship rule, not something Express needs to implement manually.
+
+# **7. PostgreSQL connection using the pg package**
+
+Now we'll create a reusable database connection pool.
+
+Create `src/config/database.js`.
+
+```
+import pg from "pg";
+import { env } from "./env.js";
+
+const { Pool } = pg;
+
+// Create one shared connection pool
+const pool = new Pool({
+    connectionString: env.DATABASE_URL,
+
+    max: 10,
+
+    idleTimeoutMillis: 30000,
+
+    connectionTimeoutMillis: 5000
+});
+
+// Log unexpected errors on idle clients
+pool.on("error", (error) => {
+    console.error("Unexpected PostgreSQL pool error:", error);
+});
+
+// Check database connectivity
+export const connectDB = async () => {
+    try {
+        const result = await pool.query("SELECT NOW()");
+
+        console.log(
+            "PostgreSQL connected successfully:",
+            result.rows[0].now
+        );
+    } catch (error) {
+        console.error("PostgreSQL connection failed:", error);
+        throw error;
+    }
+};
+
+// Close the connection pool
+export const disconnectDB = async () => {
+    try {
+        await pool.end();
+        console.log("PostgreSQL connection pool closed");
+    } catch (error) {
+        console.error("Error closing PostgreSQL pool:", error);
+        throw error;
+    }
+};
+
+// Export pool for repositories
+export default pool;
+```
+
+## **Understand connection pooling**
+
+This is very important for backend development.
+
+Suppose 100 users send requests to your API simultaneously.
+
+Without pooling, your application might attempt to create 100 separate database connections.
+
+Instead, we create a pool:
+
+```
+const pool = new Pool({
+    max: 10
+});
+```
+
+The pool manages up to 10 database connections.
+
+If 100 requests arrive:
+
+- Some requests get an available connection.
+- Others wait for a connection to become available.
+- After a query finishes, the connection is reused.
+
+The pool is shared by all your repositories.
+
+**Why&#x20;**`pool.query()`**?**
+
+```
+const result = await pool.query(
+    "SELECT * FROM movies"
+);
+```
+
+For a single query, `pool.query()` automatically acquires and releases a connection.
+
+For transactions, we will use `pool.connect()` and explicitly release the client in a `finally` block.
+
+These are important node-postgres practices.&#x20;
+
+[image](https://www.google.com/s2/favicons?domain=https://expressjs.com\&sz=32)
+
+Express.js
+
+
+
+# **8. Build common error handling**
+
+Now let's solve one of your most important requirements.
+
+You don't want every controller to contain this:
+
+```
+try {
+    // business logic
+} catch (error) {
+    res.status(500).json({
+        message: "Something went wrong"
+    });
+}
+```
+
+Imagine 30 controllers. This becomes difficult to maintain.
+
+Instead, we'll create a centralized error-handling system.
+
+## **Step 8.1 – Understand how Express handles errors**
+
+Express has a special middleware signature:
+
+```
+(err, req, res, next)
+```
+
+Notice the first argument is `err`.
+
+Express identifies this as error-handling middleware because it has four arguments.
+
+When something goes wrong, we call:
+
+```
+next(error);
+```
+
+Express skips normal middleware and sends the error to our error handler.
+
+The flow becomes:
+
+**Controller / Service / Repository**
+
+An error occurs
+
+**next(error)**
+
+**Central errorHandler middleware**
+
+Identifies error type and HTTP status
+
+**Consistent JSON error response**
+
+## **Step 8.2 – Create a base error class**
+
+`src/shared/errors/AppError.js`
+
+```
+class AppError extends Error {
+    constructor(message, statusCode = 500, code = "INTERNAL_ERROR") {
+        super(message);
+
+        this.statusCode = statusCode;
+        this.code = code;
+        this.isOperational = true;
+
+        Error.captureStackTrace(this, this.constructor);
+    }
+}
+
+export default AppError;
+```
+
+Let's understand this.
+
+```
+class AppError extends Error
+```
+
+We're extending JavaScript's built-in Error class.
+
+That means our custom error gets the standard error properties:
+
+- `message`
+- `name`
+- `stack`
+
+We're adding our own:
+
+- `statusCode`
+- `code`
+- `isOperational`
+
+What is `isOperational`?
+
+It helps distinguish expected application errors from unexpected programming failures.
+
+For example:
+
+- Movie not found: operational.
+- Invalid login: operational.
+- Database connection failure: operational infrastructure failure.
+- Accessing an undefined property due to a coding mistake: unexpected programming error.
+
+We should not treat all errors as equally safe to expose to the client.
+
+## **Step 8.3 – Create specialized error classes**
+
+`src/shared/errors/NotFoundError.js`
+
+```
+import AppError from "./AppError.js";
+
+class NotFoundError extends AppError {
+    constructor(message = "Resource not found") {
+        super(message, 404, "NOT_FOUND");
+    }
+}
+
+export default NotFoundError;
+```
+
+`src/shared/errors/UnauthorizedError.js`
+
+```
+import AppError from "./AppError.js";
+
+class UnauthorizedError extends AppError {
+    constructor(message = "Unauthorized") {
+        super(message, 401, "UNAUTHORIZED");
+    }
+}
+
+export default UnauthorizedError;
+```
+
+`src/shared/errors/ConflictError.js`
+
+```
+import AppError from "./AppError.js";
+
+class ConflictError extends AppError {
+    constructor(message = "Resource already exists") {
+        super(message, 409, "CONFLICT");
+    }
+}
+
+export default ConflictError;
+```
+
+We can add `ForbiddenError` and `BadRequestError` later using the same pattern.
+
+Now anywhere in your application, you can write:
+
+```
+throw new NotFoundError("Movie not found");
+```
+
+Instead of manually constructing an HTTP response.
+
+## **Step 8.4 – Create common response utility**
+
+`src/shared/responses/ApiResponse.js`
+
+```
+class ApiResponse {
+    static success(res, {
+        statusCode = 200,
+        message = "Success",
+        data = null,
+        meta = undefined
+    }) {
+        return res.status(statusCode).json({
+            success: true,
+            message,
+            data,
+            ...(meta && { meta })
+        });
+    }
+}
+
+export default ApiResponse;
+```
+
+Now every successful API response follows a common structure.
+
+Example:
+
+```
+ApiResponse.success(res, {
+    statusCode: 200,
+    message: "Movies fetched successfully",
+    data: movies
+});
+```
+
+Response:
+
+```
+{
+    "success": true,
+    "message": "Movies fetched successfully",
+    "data": [
+        {
+            "id": "1",
+            "title": "Interstellar"
+        }
+    ]
+}
+```
+
+Why do we use a static method?
+
+Because we don't need to create an instance of `ApiResponse`.
+
+We can directly call:
+
+```
+ApiResponse.success(...)
+```
+
+This is useful for stateless utility classes.
+
+## **Step 8.5 – Create centralized error middleware**
+
+`src/middleware/errorHandler.js`
+
+```
+import { ZodError } from "zod";
+import AppError from "../shared/errors/AppError.js";
+
+const errorHandler = (err, req, res, next) => {
+
+    if (res.headersSent) {
+        return next(err);
+    }
+
+    // Handle Zod validation errors
+    if (err instanceof ZodError) {
+        return res.status(400).json({
+            success: false,
+            message: "Validation failed",
+            code: "VALIDATION_ERROR",
+            errors: err.issues.map((issue) => ({
+                field: issue.path.join("."),
+                message: issue.message
+            }))
+        });
+    }
+
+    // Handle known application errors
+    if (err instanceof AppError) {
+        return res.status(err.statusCode).json({
+            success: false,
+            message: err.message,
+            code: err.code
+        });
+    }
+
+    // Log unexpected errors for debugging
+    console.error("Unexpected error:", err);
+
+    // Don't expose internal details
+    return res.status(500).json({
+        success: false,
+        message: "Internal server error",
+        code: "INTERNAL_ERROR"
+    });
+};
+
+export default errorHandler;
+```
+
+One important thing: this middleware is not where we fix every error.
+
+It is where we **convert errors into consistent HTTP responses**.
+
+For example, a database error might be logged with its internal details, but the user receives only a safe generic message.
+
+# **9. Understand Zod validation middleware**
+
+Now let's understand how to validate incoming requests.
+
+Imagine someone sends this request:
+
+```
+{
+    "title": "",
+    "releaseYear": "abcd"
+}
+```
+
+You don't want invalid data reaching your database.
+
+We could validate manually inside every controller:
+
+```
+if (!req.body.title) {
+    return res.status(400).json({
+        message: "Title is required"
+    });
+}
+```
+
+But this becomes repetitive.
+
+Instead, we'll create reusable validation middleware.
+
+## **Step 9.1 – Create validate.js**
+
+`src/middleware/validate.js`
+
+```
+import { ZodError } from "zod";
+
+const validate = (schema) => {
+    return (req, res, next) => {
+        const result = schema.safeParse({
+            body: req.body,
+            params: req.params,
+            query: req.query
+        });
+
+        if (!result.success) {
+            return next(result.error);
+        }
+
+        req.validated = result.data;
+
+        next();
+    };
+};
+
+export default validate;
+```
+
+Why does this function return another function?
+
+This is a higher-order function (a function that returns another function).
+
+You pass a schema:
+
+```
+validate(createMovieSchema)
+```
+
+It returns an Express middleware function:
+
+```
+(req, res, next) => { ... }
+```
+
+Express then executes that middleware for each matching request.
+
+This is the same middleware composition concept you encountered with `validateBody` earlier.
+
+One detail: we'll use `req.validated.body` in controllers instead of trusting raw `req.body`.
+
+## **Step 9.2 – Create movie validation schema**
+
+`src/modules/movies/movie.validation.js`
+
+```
+import { z } from "zod";
+
+export const createMovieSchema = z.object({
+    body: z.object({
+        title: z.string()
+            .trim()
+            .min(1, "Title is required")
+            .max(200),
+
+        description: z.string()
+            .max(2000)
+            .optional(),
+
+        genre: z.string()
+            .trim()
+            .min(1)
+            .max(100),
+
+        releaseYear: z.coerce.number()
+            .int()
+            .min(1888)
+            .max(2100)
+    }).strict()
+});
+```
+
+A few things to understand:
+
+- `trim()` removes unnecessary spaces.
+- `min(1)` ensures the title isn't empty.
+- `max(200)` limits title length.
+- `optional()` means the description doesn't have to be provided.
+- `coerce.number()` converts a numeric string into a number.
+- `strict()` rejects unknown properties.
+
+For example, if someone sends:
+
+```
+{
+    "title": "Interstellar",
+    "genre": "Sci-Fi",
+    "releaseYear": 2014,
+    "isAdmin": true
+}
+```
+
+Zod rejects the unknown `isAdmin` field.
+
+This is useful for preventing mass-assignment problems.
+
+# **10. Implement JWT authentication**
+
+Now let's build authentication.
+
+Before writing code, understand what JWT actually does.
+
+JWT stands for JSON Web Token.
+
+When a user logs in:
+
+1. User sends email and password.
+2. Backend finds the user in PostgreSQL.
+3. Backend compares the password with the stored password hash.
+4. If credentials are correct, backend generates a JWT.
+5. Client stores the token.
+6. Client sends the token in subsequent API requests.
+7. Backend verifies the token before allowing access to protected endpoints.
+
+## **JWT authentication flow**
+
+**Login request**
+
+Email + Password
+
+**PostgreSQL**
+
+Find user and retrieve password_hash
+
+**bcrypt.compare()**
+
+Compare submitted password with stored hash
+
+**JWT generated**
+
+Signed access token
+
+**Protected API**
+
+Authorization: Bearer token
+
+**Token verified – request allowed**
+
+## **Step 10.1 – Understand JWT structure**
+
+A JWT consists of three parts:
+
+```
+HEADER.PAYLOAD.SIGNATURE
+```
+
+Example:
+
+```
+xxxxx.yyyyy.zzzzz
+```
+
+- Header: Algorithm and token type.
+- Payload: Claims such as user ID and expiration.
+- Signature: Verifies that the token was signed using the expected secret.
+
+Important: JWT payloads are encoded, not encrypted. Never store passwords or sensitive personal information inside them.
+
+## **Step 10.2 – Create authentication validation**
+
+`src/modules/auth/auth.validation.js`
+
+```
+import { z } from "zod";
+
+export const registerSchema = z.object({
+    body: z.object({
+        name: z.string().trim().min(2).max(100),
+
+        email: z.string().trim().email().max(255),
+
+        password: z.string()
+            .min(12, "Password must contain at least 12 characters")
+            .max(72, "Password is too long")
+    }).strict()
+});
+
+export const loginSchema = z.object({
+    body: z.object({
+        email: z.string().trim().email(),
+
+        password: z.string().min(1).max(72)
+    }).strict()
+});
+```
+
+We're limiting the password to 72 bytes because bcrypt has a 72-byte input limit. For a production system accepting arbitrary Unicode passwords, enforce a byte-length limit or consider Argon2id instead.
+
+## **Step 10.3 – Create auth repository**
+
+`src/modules/auth/auth.repository.js`
+
+This file contains SQL queries only.
+
+```
+import pool from "../../config/database.js";
+
+export const findUserByEmail = async (email) => {
+    const result = await pool.query(
+        `SELECT id, name, email, password_hash
+         FROM users
+         WHERE email = $1`,
+        [email]
+    );
+
+    return result.rows[0] ?? null;
+};
+
+export const createUser = async ({
+    name,
+    email,
+    passwordHash
+}) => {
+    const result = await pool.query(
+        `INSERT INTO users (name, email, password_hash)
+         VALUES ($1, $2, $3)
+         RETURNING id, name, email, created_at`,
+        [name, email, passwordHash]
+    );
+
+    return result.rows[0];
+};
+```
+
+Understand this carefully:
+
+```
+WHERE email = $1
+```
+
+And:
+
+```
+[email]
+```
+
+This is called a parameterized query.
+
+We never concatenate user-provided values directly into SQL.
+
+For example, this is dangerous:
+
+```
+// NEVER DO THIS
+const query = `
+    SELECT * FROM users
+    WHERE email = '${email}'
+`;
+```
+
+An attacker could manipulate the SQL query using malicious input.
+
+Parameterized queries keep SQL commands and user-supplied values separate, protecting against SQL injection.&#x20;
+
+[image](https://www.google.com/s2/favicons?domain=https://expressjs.com\&sz=32)
+
+Express.js+1
+
+
+
+## **Step 10.4 – Create JWT utility**
+
+Create `src/modules/auth/auth.service.js` later for the authentication logic. First, let's separate token operations into a small reusable utility.
+
+Create `src/modules/auth/auth.utils.js`:
+
+```
+import jwt from "jsonwebtoken";
+import { env } from "../../config/env.js";
+
+export const generateAccessToken = (userId) => {
+    return jwt.sign(
+        {},
+        env.JWT_SECRET,
+        {
+            algorithm: "HS256",
+            subject: String(userId),
+            expiresIn: env.JWT_EXPIRES_IN,
+            issuer: "movie-management-api",
+            audience: "movie-management-client"
+        }
+    );
+};
+
+export const verifyAccessToken = (token) => {
+    return jwt.verify(token, env.JWT_SECRET, {
+        algorithms: ["HS256"],
+        issuer: "movie-management-api",
+        audience: "movie-management-client"
+    });
+};
+```
+
+Notice that we're storing the user ID in the JWT's `sub` claim (subject).
+
+When we verify the token, we can get the user ID from:
+
+```
+const decoded = verifyAccessToken(token);
+
+console.log(decoded.sub);
+```
+
+We explicitly restrict the algorithm and validate the issuer, audience and expiry.
+
+## **Step 10.5 – Create authentication service**
+
+`src/modules/auth/auth.service.js`
+
+```
+import bcrypt from "bcrypt";
+
+import {
+    createUser,
+    findUserByEmail
+} from "./auth.repository.js";
+
+import { generateAccessToken } from "./auth.utils.js";
+
+import ConflictError from "../../shared/errors/ConflictError.js";
+import UnauthorizedError from "../../shared/errors/UnauthorizedError.js";
+
+export const registerUser = async ({
+    name,
+    email,
+    password
+}) => {
+
+    const existingUser = await findUserByEmail(email);
+
+    if (existingUser) {
+        throw new ConflictError("Email already registered");
+    }
+
+    const passwordHash = await bcrypt.hash(password, 12);
+
+    try {
+        const user = await createUser({
+            name,
+            email,
+            passwordHash
+        });
+
+        return user;
+
+    } catch (error) {
+        // PostgreSQL unique constraint violation
+        if (error.code === "23505") {
+            throw new ConflictError("Email already registered");
+        }
+
+        throw error;
+    }
+};
+
+export const loginUser = async ({ email, password }) => {
+
+    const user = await findUserByEmail(email);
+
+    if (!user) {
+        throw new UnauthorizedError("Invalid email or password");
+    }
+
+    const passwordMatches = await bcrypt.compare(
+        password,
+        user.password_hash
+    );
+
+    if (!passwordMatches) {
+        throw new UnauthorizedError("Invalid email or password");
+    }
+
+    const accessToken = generateAccessToken(user.id);
+
+    return {
+        user: {
+            id: user.id,
+            name: user.name,
+            email: user.email
+        },
+        accessToken
+    };
+};
+```
+
+Why are we checking the database's unique constraint even though we already checked whether the email exists?
+
+Because two registration requests could arrive simultaneously.
+
+Both could check that the email doesn't exist. Both could then try inserting it.
+
+The database's UNIQUE constraint is the final authority.
+
+This is an example of why application validation and database constraints complement each other.
+
+## **Step 10.6 – Create authentication controller**
+
+`src/modules/auth/auth.controller.js`
+
+```
+import {
+    registerUser,
+    loginUser
+} from "./auth.service.js";
+
+import ApiResponse from "../../shared/responses/ApiResponse.js";
+
+export const register = async (req, res) => {
+    const user = await registerUser(req.validated.body);
+
+    return ApiResponse.success(res, {
+        statusCode: 201,
+        message: "User registered successfully",
+        data: user
+    });
+};
+
+export const login = async (req, res) => {
+    const result = await loginUser(req.validated.body);
+
+    return ApiResponse.success(res, {
+        message: "Login successful",
+        data: result
+    });
+};
+```
+
+Notice something: there is no `try/catch` here.
+
+Why?
+
+We're using Express 5. Rejected promises from async handlers are automatically forwarded to the error middleware.
+
+## **Step 10.7 – Create authentication routes**
+
+`src/modules/auth/auth.routes.js`
+
+```
+import express from "express";
+
+import {
+    register,
+    login
+} from "./auth.controller.js";
+
+import validate from "../../middleware/validate.js";
+
+import {
+    registerSchema,
+    loginSchema
+} from "./auth.validation.js";
+
+const router = express.Router();
+
+router.post(
+    "/register",
+    validate(registerSchema),
+    register
+);
+
+router.post(
+    "/login",
+    validate(loginSchema),
+    login
+);
+
+export default router;
+```
+
+Your authentication endpoints are now:
+
+| Method | Endpoint             | Authentication |
+| ------ | -------------------- | -------------- |
+| POST   | `/api/auth/register` | Public         |
+| POST   | `/api/auth/login`    | Public         |
+
+# **11. Create JWT authentication middleware**
+
+Generating a JWT is only half the job.
+
+We also need to verify it on protected endpoints.
+
+Create `src/middleware/authenticate.js`:
+
+```
+import { verifyAccessToken } from "../modules/auth/auth.utils.js";
+
+import UnauthorizedError from "../shared/errors/UnauthorizedError.js";
+
+const authenticate = (req, res, next) => {
+    const authHeader = req.headers.authorization;
+
+    if (!authHeader || !authHeader.startsWith("Bearer ")) {
+        return next(
+            new UnauthorizedError("Access token required")
+        );
+    }
+
+    const token = authHeader.split(" ")[1];
+
+    if (!token) {
+        return next(
+            new UnauthorizedError("Access token required")
+        );
+    }
+
+    try {
+        const decoded = verifyAccessToken(token);
+
+        req.user = {
+            id: decoded.sub
+        };
+
+        next();
+
+    } catch (error) {
+        return next(
+            new UnauthorizedError("Invalid or expired token")
+        );
+    }
+};
+
+export default authenticate;
+```
+
+Let's understand this line:
+
+```
+req.user = {
+    id: decoded.sub
+};
+```
+
+We're attaching the authenticated user's identity to the request object.
+
+Now any controller can access:
+
+```
+req.user.id
+```
+
+For example:
+
+```
+const userId = req.user.id;
+```
+
+This is how we'll associate a movie with the logged-in user.
+
+**Important:** Never trust a `userId` sent in the request body to determine ownership. Always use the verified identity from the token.
+
+# **12. Implement Movie CRUD**
+
+Now we'll build the main functionality.
+
+Remember the architecture:
+
+- Route: receives the request.
+- Validation: validates input.
+- Authentication: identifies the user.
+- Controller: handles HTTP.
+- Service: handles business rules.
+- Repository: executes SQL.
+
+## **Step 12.1 – Movie repository**
+
+`src/modules/movies/movie.repository.js`
+
+This file should contain SQL queries and database interactions.
+
+```
+import pool from "../../config/database.js";
+
+// Get all movies belonging to a user
+export const findAllMovies = async (userId, limit, offset) => {
+    const result = await pool.query(
+        `SELECT id, title, description, genre,
+                release_year, created_at, updated_at
+         FROM movies
+         WHERE user_id = $1
+         ORDER BY created_at DESC
+         LIMIT $2 OFFSET $3`,
+        [userId, limit, offset]
+    );
+
+    return result.rows;
+};
+
+// Get movie by ID
+export const findMovieById = async (movieId, userId) => {
+    const result = await pool.query(
+        `SELECT *
+         FROM movies
+         WHERE id = $1 AND user_id = $2`,
+        [movieId, userId]
+    );
+
+    return result.rows[0] ?? null;
+};
+
+// Create movie
+export const insertMovie = async ({
+    userId,
+    title,
+    description,
+    genre,
+    releaseYear
+}) => {
+    const result = await pool.query(
+        `INSERT INTO movies (
+            user_id,
+            title,
+            description,
+            genre,
+            release_year
+        )
+        VALUES ($1, $2, $3, $4, $5)
+        RETURNING *`,
+        [
+            userId,
+            title,
+            description ?? null,
+            genre,
+            releaseYear
+        ]
+    );
+
+    return result.rows[0];
+};
+
+// Update movie
+export const updateMovie = async ({
+    movieId,
+    userId,
+    title,
+    description,
+    genre,
+    releaseYear
+}) => {
+    const result = await pool.query(
+        `UPDATE movies
+         SET title = $1,
+             description = $2,
+             genre = $3,
+             release_year = $4,
+             updated_at = NOW()
+         WHERE id = $5 AND user_id = $6
+         RETURNING *`,
+        [
+            title,
+            description ?? null,
+            genre,
+            releaseYear,
+            movieId,
+            userId
+        ]
+    );
+
+    return result.rows[0] ?? null;
+};
+
+// Delete movie
+export const deleteMovie = async (movieId, userId) => {
+    const result = await pool.query(
+        `DELETE FROM movies
+         WHERE id = $1 AND user_id = $2
+         RETURNING id`,
+        [movieId, userId]
+    );
+
+    return result.rows[0] ?? null;
+};
+```
+
+There is an important security concept here.
+
+Notice every movie query uses:
+
+```
+WHERE id = $1 AND user_id = $2
+```
+
+Why?
+
+Suppose User A creates movie ID 10.
+
+User B tries to update movie ID 10.
+
+Even if User B has a valid JWT, they should not be able to modify User A's movie.
+
+This is called **resource-level authorization**.
+
+Authentication tells us who the user is. Authorization tells us what that user is allowed to do.
+
+## **Step 12.2 – Movie validation**
+
+Update `src/modules/movies/movie.validation.js`:
+
+```
+import { z } from "zod";
+
+const movieBodySchema = z.object({
+    title: z.string().trim().min(1).max(200),
+
+    description: z.string().max(2000).optional(),
+
+    genre: z.string().trim().min(1).max(100),
+
+    releaseYear: z.coerce.number()
+        .int()
+        .min(1888)
+        .max(2100)
+}).strict();
+
+export const createMovieSchema = z.object({
+    body: movieBodySchema
+});
+
+export const updateMovieSchema = z.object({
+    params: z.object({
+        id: z.coerce.number().int().positive()
+    }),
+
+    body: movieBodySchema
+});
+
+export const movieIdSchema = z.object({
+    params: z.object({
+        id: z.coerce.number().int().positive()
+    })
+});
+
+export const listMoviesSchema = z.object({
+    query: z.object({
+        page: z.coerce.number().int().positive().default(1),
+
+        limit: z.coerce.number().int().min(1).max(100).default(10)
+    })
+});
+```
+
+For simplicity, our `PUT` endpoint requires all movie fields. We'll introduce partial updates using `PATCH` later.
+
+## **Step 12.3 – Movie service**
+
+`src/modules/movies/movie.service.js`
+
+```
+import {
+    findAllMovies,
+    findMovieById,
+    insertMovie,
+    updateMovie,
+    deleteMovie
+} from "./movie.repository.js";
+
+import NotFoundError from "../../shared/errors/NotFoundError.js";
+
+export const getMovies = async (userId, page, limit) => {
+    const offset = (page - 1) * limit;
+
+    return findAllMovies(userId, limit, offset);
+};
+
+export const getMovie = async (movieId, userId) => {
+    const movie = await findMovieById(movieId, userId);
+
+    if (!movie) {
+        throw new NotFoundError("Movie not found");
+    }
+
+    return movie;
+};
+
+export const createMovie = async (userId, movieData) => {
+    return insertMovie({
+        userId,
+        ...movieData
+    });
+};
+
+export const editMovie = async (movieId, userId, movieData) => {
+    const movie = await updateMovie({
+        movieId,
+        userId,
+        ...movieData
+    });
+
+    if (!movie) {
+        throw new NotFoundError("Movie not found");
+    }
+
+    return movie;
+};
+
+export const removeMovie = async (movieId, userId) => {
+    const movie = await deleteMovie(movieId, userId);
+
+    if (!movie) {
+        throw new NotFoundError("Movie not found");
+    }
+
+    return movie;
+};
+```
+
+What is the responsibility of this service?
+
+For example:
+
+```
+export const getMovie = async (movieId, userId) => {
+    const movie = await findMovieById(movieId, userId);
+
+    if (!movie) {
+        throw new NotFoundError("Movie not found");
+    }
+
+    return movie;
+};
+```
+
+The repository knows how to fetch a movie.
+
+The service knows that if the movie doesn't exist or doesn't belong to the user, the operation should fail.
+
+That's the separation we want.
+
+## **Step 12.4 – Movie controller**
+
+`src/modules/movies/movie.controller.js`
+
+```
+import * as movieService from "./movie.service.js";
+
+import ApiResponse from "../../shared/responses/ApiResponse.js";
+
+export const getMovies = async (req, res) => {
+    const { page, limit } = req.validated.query;
+
+    const movies = await movieService.getMovies(
+        req.user.id,
+        page,
+        limit
+    );
+
+    return ApiResponse.success(res, {
+        message: "Movies fetched successfully",
+        data: movies,
+        meta: {
+            page,
+            limit,
+            count: movies.length
+        }
+    });
+};
+
+export const getMovie = async (req, res) => {
+    const { id } = req.validated.params;
+
+    const movie = await movieService.getMovie(
+        id,
+        req.user.id
+    );
+
+    return ApiResponse.success(res, {
+        message: "Movie fetched successfully",
+        data: movie
+    });
+};
+
+export const createMovie = async (req, res) => {
+    const movie = await movieService.createMovie(
+        req.user.id,
+        req.validated.body
+    );
+
+    return ApiResponse.success(res, {
+        statusCode: 201,
+        message: "Movie created successfully",
+        data: movie
+    });
+};
+
+export const updateMovie = async (req, res) => {
+    const { id } = req.validated.params;
+
+    const movie = await movieService.editMovie(
+        id,
+        req.user.id,
+        req.validated.body
+    );
+
+    return ApiResponse.success(res, {
+        message: "Movie updated successfully",
+        data: movie
+    });
+};
+
+export const deleteMovie = async (req, res) => {
+    const { id } = req.validated.params;
+
+    await movieService.removeMovie(id, req.user.id);
+
+    return ApiResponse.success(res, {
+        message: "Movie deleted successfully",
+        data: null
+    });
+};
+```
+
+Notice how clean the controller is now.
+
+It doesn't contain SQL.
+
+It doesn't know how the database works.
+
+It doesn't contain business rules.
+
+It coordinates the request and response.
+
+## **Step 12.5 – Movie routes**
+
+`src/modules/movies/movie.routes.js`
+
+```
+import express from "express";
+
+import authenticate from "../../middleware/authenticate.js";
+import validate from "../../middleware/validate.js";
+
+import * as movieController from "./movie.controller.js";
+
+import {
+    createMovieSchema,
+    updateMovieSchema,
+    movieIdSchema,
+    listMoviesSchema
+} from "./movie.validation.js";
+
+const router = express.Router();
+
+// All movie routes require authentication
+router.use(authenticate);
+
+router.get(
+    "/",
+    validate(listMoviesSchema),
+    movieController.getMovies
+);
+
+router.get(
+    "/:id",
+    validate(movieIdSchema),
+    movieController.getMovie
+);
+
+router.post(
+    "/",
+    validate(createMovieSchema),
+    movieController.createMovie
+);
+
+router.put(
+    "/:id",
+    validate(updateMovieSchema),
+    movieController.updateMovie
+);
+
+router.delete(
+    "/:id",
+    validate(movieIdSchema),
+    movieController.deleteMovie
+);
+
+export default router;
+```
+
+A useful detail:
+
+```
+router.use(authenticate);
+```
+
+This protects every route registered after it.
+
+You don't need to write `authenticate` separately on all five endpoints.
+
+# **13. Assemble your Express application**
+
+Now that we have routes, middleware and database configuration, let's assemble everything.
+
+First create `src/middleware/notFound.js`:
+
+```
+import NotFoundError from "../shared/errors/NotFoundError.js";
+
+const notFound = (req, res, next) => {
+    next(
+        new NotFoundError(
+            `Route ${req.method} ${req.originalUrl} not found`
+        )
+    );
+};
+
+export default notFound;
+```
+
+Create `src/app.js`:
+
+```
+import express from "express";
+import helmet from "helmet";
+import cors from "cors";
+import rateLimit from "express-rate-limit";
+
+import authRoutes from "./modules/auth/auth.routes.js";
+import movieRoutes from "./modules/movies/movie.routes.js";
+
+import errorHandler from "./middleware/errorHandler.js";
+import notFound from "./middleware/notFound.js";
+
+import { env } from "./config/env.js";
+
+const app = express();
+
+// Security headers
+app.use(helmet());
+
+// Disable Express fingerprinting
+app.disable("x-powered-by");
+
+// CORS
+app.use(cors({
+    origin: env.CORS_ORIGIN,
+    methods: ["GET", "POST", "PUT", "PATCH", "DELETE"],
+    allowedHeaders: ["Content-Type", "Authorization"]
+}));
+
+// Body parser with size limit
+app.use(express.json({
+    limit: "10kb"
+}));
+
+// Rate limiting for login and registration
+const authLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 20,
+    standardHeaders: "draft-8",
+    legacyHeaders: false
+});
+
+app.get("/health", (req, res) => {
+    res.status(200).json({
+        success: true,
+        message: "API is healthy"
+    });
+});
+
+app.use("/api/auth", authLimiter, authRoutes);
+
+app.use("/api/movies", movieRoutes);
+
+// 404 handler
+app.use(notFound);
+
+// Central error handler - must be last
+app.use(errorHandler);
+
+export default app;
+```
+
+Why is middleware order important?
+
+Express processes middleware in the order you register it.
+
+For example:
+
+- Helmet should run before your routes.
+- JSON parsing should happen before validation.
+- Authentication should happen before protected controllers.
+- The 404 handler should come after all routes.
+- The error handler should be the last middleware.
+
+Express security guidance also recommends secure headers, request limits, rate limiting and avoiding the exposure of internal error details.&#x20;
+
+[image](https://www.google.com/s2/favicons?domain=https://expressjs.com\&sz=32)
+
+Express.js+2
+
+
+
+# **14. Start the application and manage shutdown**
+
+Create `src/server.js`.
+
+This file is responsible for starting and stopping the application.
+
+```
+import app from "./app.js";
+
+import { connectDB, disconnectDB } from "./config/database.js";
+
+import { env } from "./config/env.js";
+
+let server;
+let isShuttingDown = false;
+
+const startServer = async () => {
+    try {
+        // Connect to PostgreSQL first
+        await connectDB();
+
+        // Start HTTP server
+        server = app.listen(env.PORT, () => {
+            console.log(`Server running on port ${env.PORT}`);
+        });
+
+    } catch (error) {
+        console.error("Application startup failed:", error);
+
+        await disconnectDB().catch(console.error);
+
+        process.exitCode = 1;
+    }
+};
+
+const shutdown = async (signal) => {
+    if (isShuttingDown) return;
+
+    isShuttingDown = true;
+
+    console.log(`${signal} received. Starting graceful shutdown...`);
+
+    if (!server) {
+        await disconnectDB().catch(console.error);
+        process.exitCode = 0;
+        return;
+    }
+
+    server.close(async (error) => {
+        if (error) {
+            console.error("HTTP server shutdown error:", error);
+            process.exitCode = 1;
+        }
+
+        try {
+            await disconnectDB();
+            console.log("Application shut down successfully");
+        } catch (dbError) {
+            console.error("Database shutdown failed:", dbError);
+            process.exitCode = 1;
+        }
+    });
+};
+
+process.on("SIGINT", () => shutdown("SIGINT"));
+process.on("SIGTERM", () => shutdown("SIGTERM"));
+
+startServer();
+```
+
+What is the difference between `app.js` and `server.js`?
+
+| app.js               | server.js          |
+| -------------------- | ------------------ |
+| Configures Express   | Starts Node server |
+| Registers middleware | Connects database  |
+| Registers routes     | Opens HTTP port    |
+| Exports Express app  | Manages shutdown   |
+
+This separation is particularly useful when writing automated tests because you can import `app.js` without automatically opening a network port.
+
+# **15. Test the complete application using Postman**
+
+Now let's test the APIs in the right sequence.
+
+## **API testing sequence**
+
+1. **Health check**
+
+   `GET http://localhost:3000/health`
+
+   Expected: 200 OK
+2. **Register user**
+
+   `POST /api/auth/register`
+   ```
+   {
+     "name": "Chaitanya",
+     "email": "chaitanya@example.com",
+     "password": "MySecurePassword123"
+   }
+   ```
+   Expected: 201 Created
+3. **Login**
+
+   `POST /api/auth/login`
+   ```
+   {
+     "email": "chaitanya@example.com",
+     "password": "MySecurePassword123"
+   }
+   ```
+   Expected: 200 OK with access token.
+4. **Create movie**
+
+   `POST /api/movies`
+
+   Add the Authorization header:
+   ```
+   Authorization: Bearer YOUR_TOKEN
+   ```
+   Body:
+   ```
+   {
+     "title": "Interstellar",
+     "description": "Science fiction movie",
+     "genre": "Sci-Fi",
+     "releaseYear": 2014
+   }
+   ```
+   Expected: 201 Created
+5. **Get all movies**
+
+   `GET /api/movies?page=1&limit=10`
+
+   Expected: 200 OK
+6. **Get individual movie**
+
+   `GET /api/movies/1`
+
+   Expected: 200 OK
+7. **Update movie**
+
+   `PUT /api/movies/1`
+
+   Send all required movie fields.
+
+   Expected: 200 OK
+8. **Delete movie**
+
+   `DELETE /api/movies/1`
+
+   Expected: 200 OK
+
+# **16. What does your error handling look like now?**
+
+Let's see how different situations will be handled.
+
+| Situation               | HTTP status | Error code       |
+| ----------------------- | ----------- | ---------------- |
+| Invalid Zod input       | 400         | VALIDATION_ERROR |
+| Invalid/missing JWT     | 401         | UNAUTHORIZED     |
+| User not found          | 404         | NOT_FOUND        |
+| Movie not found         | 404         | NOT_FOUND        |
+| Duplicate email         | 409         | CONFLICT         |
+| Unexpected server error | 500         | INTERNAL_ERROR   |
+
+Example validation response:
+
+```
+{
+    "success": false,
+    "message": "Validation failed",
+    "code": "VALIDATION_ERROR",
+    "errors": [
+        {
+            "field": "body.title",
+            "message": "Title is required"
+        }
+    ]
+}
+```
+
+Example internal server error:
+
+```
+{
+    "success": false,
+    "message": "Internal server error",
+    "code": "INTERNAL_ERROR"
+}
+```
+
+The client doesn't receive the SQL query, database password, stack trace or internal infrastructure details.
+
+# **17. What else is needed before calling this production-ready?**
+
+What we've built is a strong learning foundation, but I don't want to tell you that a CRUD API with JWT is automatically production-ready.
+
+There are additional engineering practices we'll introduce.
+
+| Area              | What we'll implement                               | Priority |
+| ----------------- | -------------------------------------------------- | -------- |
+| Authentication    | Access token expiration and refresh token rotation | High     |
+| Security          | Helmet, CORS restrictions, rate limiting           | High     |
+| Database          | Migrations, indexes, transactions                  | High     |
+| Validation        | Body, params and query validation                  | High     |
+| Error handling    | Centralized error mapping and logging              | High     |
+| Logging           | Structured logs using Pino                         | High     |
+| Testing           | Unit tests and integration tests                   | High     |
+| API documentation | Swagger / OpenAPI                                  | Medium   |
+| Performance       | Pagination, filtering and query optimization       | Medium   |
+| Deployment        | Docker and environment-based configuration         | High     |
+| Monitoring        | Health checks and application metrics              | Medium   |
+
+A few important details:
+
+**1. JWT refresh tokens**
+
+A 15-minute access token means users need another login after it expires unless we implement refresh tokens.
+
+A production authentication design generally uses:
+
+- Short-lived access tokens.
+- Longer-lived refresh tokens.
+- Refresh token rotation.
+- Server-side refresh token storage and revocation.
+
+**2. Logging**
+
+Instead of using `console.log()` everywhere, we'll introduce structured logging with Pino.
+
+We should log request IDs, endpoint, duration and error codes, but never passwords, authorization headers or raw JWTs.
+
+**3. Database migrations**
+
+We currently created tables manually. That is fine for learning SQL, but production requires version-controlled migrations.
+
+We'll eventually create files such as:
+
+```
+database/
+  migrations/
+    001_create_users.sql
+    002_create_movies.sql
+    003_add_movie_indexes.sql
+```
+
+This allows us to reproduce the database structure in development, testing and production.
+
+**4. Transactions**
+
+Suppose registration requires inserting a user and an audit record.
+
+Both operations should succeed together, or both should roll back.
+
+We'll learn `BEGIN`, `COMMIT` and `ROLLBACK` using `pool.connect()`.
+
+**5. Testing**
+
+We'll use Node's built-in test runner and Supertest to test API endpoints, authentication, validation and authorization.
+
+**6. Production security**
+
+We'll also need HTTPS, secure secrets management, dependency auditing, request limits, a shared rate-limit store for multiple instances and careful proxy configuration.&#x20;
+
+[image](https://www.google.com/s2/favicons?domain=https://expressjs.com\&sz=32)
+
+Express.js+2
+
+
+
+# **18. The order in which I want you to build this**
+
+Don't try to implement all 20 files at once. You'll learn much more if you build each layer, run it, break it and debug it.
+
+Here's the learning sequence:
+
+## **Backend learning roadmap**
+
+1. Phase 1
+
+   **Node.js + PostgreSQL fundamentals**
+   - Express project setup
+   - PostgreSQL installation
+   - `pg` connection pool
+   - SQL CRUD operations
+   - Parameterized queries
+2. Phase 2
+
+   **Application architecture**
+   - Routes, controllers, services, repositories
+   - Shared folder
+   - Custom error classes
+   - Common API responses
+   - Centralized error middleware
+3. Phase 3
+
+   **Validation and authentication**
+   - Zod schemas
+   - Middleware and higher-order functions
+   - bcrypt
+   - JWT generation and verification
+   - Authentication and authorization
+4. Phase 4
+
+   **Advanced PostgreSQL**
+   - Joins and relationships
+   - Transactions
+   - Indexes
+   - Pagination and filtering
+   - Query optimization
+5. Phase 5
+
+   **Production engineering**
+   - Refresh tokens
+   - Logging
+   - Unit and integration testing
+   - Docker
+   - Database migrations
+   - Deployment and monitoring
+
+## **19. Five concepts I particularly want you to understand**
+
+Since your goal is to become a frontend-heavy full-stack developer, don't just memorize these implementations.
+
+Make sure you can answer these questions:
+
+1. Why do we create a single PostgreSQL connection pool instead of connecting to the database for every request?
+2. Why do we separate controllers, services and repositories?
+3. How does `next(error)` reach the centralized error handler?
+4. Why does a JWT middleware attach `req.user` instead of sending the user ID from the frontend?
+5. Why do we use parameterized SQL queries instead of string interpolation?
+
+If you understand these five concepts, you're beginning to understand backend architecture rather than just Express syntax.
+
+**Official documentation to keep handy:**
+
+- [Express database integration and PostgreSQL connection pooling](https://expressjs.com/en/guide/database-integration/?utm_source=chatgpt.com)
+- [node-postgres documentation](https://node-postgres.com/?utm_source=chatgpt.com)
+- [Zod documentation](https://zod.dev/?utm_source=chatgpt.com)
+- [PostgreSQL documentation](https://www.postgresql.org/docs/current/?utm_source=chatgpt.com)
+- [Express production security best practices](https://expressjs.com/en/advanced/best-practice-security/?utm_source=chatgpt.com)
+
+## **Your first practical assignment**
+
+I suggest we start with Phase 1 rather than writing the entire application in one go.
+
+**First, implement only these things:**
+
+1. Create the Express project.
+2. Connect PostgreSQL using `pg`.
+3. Create the `users` and `movies` tables.
+4. Write a simple GET endpoint that fetches all movies.
+5. Write a POST endpoint that inserts a movie using a parameterized query.
+
+Once these work, we'll introduce the repository-service-controller architecture and centralized error handling.
+
+That way, you'll understand exactly why each layer exists.
+
+**One important correction before you start:** The code above is our learning implementation and a solid foundation, not a finished production deployment. In particular, we'll tighten password byte-length validation, add migrations, refresh-token rotation, structured logging and integration tests before considering it production-ready.
+
+I want you to be able to build this entire backend independently by the end, and then we'll rebuild the same project using Prisma so you can see exactly what the ORM abstracts away.
