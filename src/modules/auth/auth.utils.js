@@ -1,6 +1,7 @@
 import jwt from "jsonwebtoken";
 import { env } from "../../config/env";
 
+// this is a utility function can be reused to create jwt token
 export const generateAccessToken = (userId) => {
   return jwt.sign({}, env.JWT_SECRET, {
     algorithm: "HS256",

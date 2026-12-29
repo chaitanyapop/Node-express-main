@@ -1,5 +1,5 @@
 import pool from "../../config/database_config";
-
+// from this place we make the db calls
 export const findUserByEmail = async (email) => {
   const result = pool.query(
     `SELECT id, name, email, password_hash
