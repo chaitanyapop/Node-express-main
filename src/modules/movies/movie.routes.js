@@ -7,21 +7,29 @@ import {
   updateMovieSchema,
   movieIdSchema,
   listMoviesSchema,
-} from "./movie.validation.js";
+} from "./schema/movie.validate.js";
 
-const router = express.Router();
+const movieRouter = express.Router();
 
 // All movie routes require authentication
-router.use(authenticate);
+movieRouter.use(authenticate);
 
-router.get("/", validate(listMoviesSchema), movieController.getMovies);
+movieRouter.get("/", validate(listMoviesSchema), movieController.getMovies);
 
-router.get("/:id", validate(movieIdSchema), movieController.getMovie);
+movieRouter.get("/:id", validate(movieIdSchema), movieController.getMovie);
 
-router.post("/", validate(createMovieSchema), movieController.createMovie);
+movieRouter.post("/", validate(createMovieSchema), movieController.createMovie);
 
-router.put("/:id", validate(updateMovieSchema), movieController.updateMovie);
+movieRouter.put(
+  "/:id",
+  validate(updateMovieSchema),
+  movieController.updateMovie,
+);
 
-router.delete("/:id", validate(movieIdSchema), movieController.deleteMovie);
+movieRouter.delete(
+  "/:id",
+  validate(movieIdSchema),
+  movieController.deleteMovie,
+);
 
-export default router;
+export default movieRouter;

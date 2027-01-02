@@ -1,8 +1,8 @@
-import ConflictError from "../../shared/errors/ConflictError";
-import UnauthorizedError from "../../shared/errors/UnauthorizedError";
-import { createUser, findUserByEmail } from "./auth.repo";
+import ConflictError from "../../shared/errors/ConflictError.js";
+import UnauthorizedError from "../../shared/errors/UnauthorizedError.js";
+import { createUser, findUserByEmail } from "./auth.repo.js";
 import bcrypt from "bcrypt";
-import { generateAccessToken } from "./auth.utils";
+import { generateAccessToken } from "./auth.utils.js";
 // import { ConflictError } from "../../shared/errors/ConflictError";
 
 export const registerUser = async ({ name, email, password }) => {

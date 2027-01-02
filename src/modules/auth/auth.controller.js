@@ -1,5 +1,5 @@
-import ApiResponse from "../../shared/response/ApiResponse";
-import { loginUser, registerUser } from "./auth.service";
+import ApiResponse from "../../shared/response/ApiResponse.js";
+import { loginUser, registerUser } from "./auth.service.js";
 
 export const register = async (req, res) => {
   const user = await registerUser(req.validated.body);

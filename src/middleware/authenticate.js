@@ -1,5 +1,5 @@
-import { verifyAccessToken } from "../modules/auth/auth.utils";
-import UnauthorizedError from "../shared/errors/UnauthorizedError";
+import { verifyAccessToken } from "../modules/auth/auth.utils.js";
+import UnauthorizedError from "../shared/errors/UnauthorizedError.js";
 
 const authenticate = (req, res, next) => {
   const authHeader = req.headers.authorization;

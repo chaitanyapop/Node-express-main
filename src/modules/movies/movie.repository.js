@@ -1,4 +1,4 @@
-import pool from "../../config/database_config";
+import pool from "../../config/database_config.js";
 export const findAllMovies = async (userId, limit, offset) => {
   const result = await pool.query(
     `SELECT id, title, description, genre,
